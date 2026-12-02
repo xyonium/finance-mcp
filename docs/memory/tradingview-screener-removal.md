@@ -1,0 +1,35 @@
+# 2026-12-02 tradingview_screener 上游删除与 L1 去依赖
+
+## 发生了什么
+
+- `tradingview-screener`（作者 shner-elmo）**整个项目从 PyPI 删除**（`/pypi/…/json` 与 `/simple/` 均 404），GitHub 仓库 `shner-elmo/TradingView-Screener` 同日消失，无公开声明。
+- 同生态 `tradingview-mcp-server` 被置为 archived、索引零文件；作者转做 `tradingmcp`，PR #150（2026-12-01）移除全部 TradingView 工具。
+- 最可能的触发点：同生态 `tvscreener` 作者公开写明 **2026-11-30 收到 TradingView 律师函**（ToS §12 禁止 undocumented endpoints、§3 禁止基于其内容做产品）。
+- 后果：`unified-finance-mcp 0.4.4` 依赖 `tradingview-screener>=3.0`，**新用户 `pip install` 100% 失败**；mcpo 的 `uvx --refresh` 每次都解析失败。
+- 孤儿文件（2026-12-02 实测仍 200，sha256 与索引一致，**随时可能消失**）：
+  - wheel `tradingview_screener-3.2.2-py3-none-any.whl` sha256 `e2e46332c1c4102ea2eb986538b0e3a901731804b5084be091c9af317fb2d9f6`
+  - sdist `tradingview_screener-3.2.2.tar.gz` sha256 `cf0407c64cf10fec5b5e7454b8d1dc5a19f8c9adb111b68a5671a35afe50e4ca`
+
+## 本轮做了什么（L1：只摘被删的包）
+
+- `pyproject.toml`：删除 `tradingview-screener>=3.0`。
+- `server.py`：删除 `tradingview_screener` eager import（pandas eager import 一并删除——它只是为 Query 的死锁规避）。
+- `providers/tradingview.py`：删除 `screener()` 与 `MARKET_TO_TV_SCREENER`；`FILTER_COLUMNS`/`SORT_COLUMNS` 保留（`tools/screener.py` 仍用于字段校验）。
+- `tools/screener.py`：`CHAIN = ["fmp"]`，docstring 改为 FMP-only（US；market_cap/price/volume/dividend_yield 可用，pe_ratio/change_percent/rsi 返回 not_found）。
+- `tools/_tv_scanners.py`：两处 `Query` 改为走 `tradingview_ta`：
+  - `_multi_tf_patterns` → `_fetch_analysis`（screener slug 仍由 `EXCHANGE_NAME_TO_TV_MARKET` 决定）；
+  - `egx_fibonacci` → 从 TA `indicators` 读 `High.1M/3M/6M`、`price_52_week_*`、`High.All`，缺失时回退 pivot R3/S3（原行为）。
+  - `candle_pattern` 的 TA-only venue 拦截已删除（现在 TA 路径本来就支持这些 venue；无 vendored 币种表时报 `No symbols found`）。
+- 测试：`tests/test_tools_screener.py` 重写为 FMP-only；`tests/test_provider_tradingview.py` 删除 screener 用例；`tests/test_containers.py` / `tests/test_coinlist.py` 的 Query mock 改为 `tradingview_ta.get_multiple_analysis`。
+- 验证：`pytest -q -m "not integration"` → **789 passed, 3 skipped**；`ruff check .` 干净；工具面不变（mcpo `/finance/openapi.json` 仍 30 paths）。
+
+## 还没做（L2，需排期）
+
+- `tradingview_ta` 仍在用（仍打 TradingView scanner 接口，法律风险残留；其 GitHub 自 2024-03 archived）。
+- L2：摘掉 `tradingview_ta`，technicals 改为 yfinance/futu K 线自算指标；`cex_market` 改交易所公共 REST；退役 `tv_scan`/`tv_analyze`/`egx_market` 三个容器（它们本质是扫全市场，没有 screener 数据源无法重建）。
+- 发布：需要打 tag 发新版本，新用户才能装；发版后 mcpo 的 `--offline` 才能改回 `--refresh`。
+
+## 运维备注
+
+- mcpo 当前 `finance` 用 `uvx --offline`（2026-12-02 应急），依赖 uv 缓存里的解析结果；缓存清理/镜像再升缓存版本会断，发版后应改回 `--refresh`。
+- compose 里 `mcpo.user: "0:0"` 是同日修复（新镜像默认 `USER 1000`，写不了 root 属主的 `/config/uv-cache`，导致崩溃循环 1009 次），不要丢。

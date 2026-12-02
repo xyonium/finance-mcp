@@ -77,7 +77,7 @@ def test_egx_overview_uses_egypt_screener_slug(monkeypatch):
     assert "error" not in out
     assert out["total_analyzed"] == 253  # full vendored egx universe
     assert captured["screener"] == "egypt"  # NOT "egx"
-    assert captured["interval"] == "1D"
+    assert captured["interval"] == "1d"  # TA-valid code (was silently 1D->1day)
 
 
 # ── guard: ProviderError kind survives the container boundary ───────────────

@@ -10,8 +10,8 @@ Porting discipline (Task 14 rulings):
 - returns are plain dict/list, never the reference project's error envelope;
 - exceptions raised here are ProviderError (no internal paths, no keys —
   errors.scrub discipline);
-- TA_Handler/Query/_INTERVAL facilities reuse the tradingview provider's,
-  not new ones;
+- TA_Handler/_fetch_analysis/_INTERVAL facilities reuse the tradingview
+  provider's, not new ones;
 - every output row that passed through a TradingView data surface is run
   through tools/_sanitize.py::sanitize.
 """
@@ -41,8 +41,19 @@ def _screener_for(exchange: str) -> str:
     return EXCHANGE_NAME_TO_TV_MARKET.get(exchange.strip().lower(), "crypto")
 
 
-_CODE_BY_PROJECT_INTERVAL = {"1m": "1", "5m": "5", "15m": "15", "1h": "60",
-                             "4h": "240", "1d": "1D", "1wk": "1W", "1mo": "1M"}
+# Project/container interval vocabulary -> tradingview_ta interval codes.
+# tradingview_ta only accepts 1m/5m/15m/30m/1h/2h/4h/1d/1W/1M; the previous
+# "15"/"60"/"240"/"1D" forms are invalid and silently degraded every non-daily
+# scan to 1-day data (fixed 2026-12-02). Scanner column suffixes are a separate
+# vocabulary and are not built from this map.
+_TA_INTERVAL = {
+    "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m",
+    "1h": "1h", "2h": "2h", "4h": "4h",
+    "1d": "1d", "1D": "1d", "1wk": "1W", "1w": "1W", "1W": "1W",
+    "1mo": "1M", "1M": "1M",
+    "1": "1m", "5": "5m", "15": "15m", "30": "30m",
+    "60": "1h", "120": "2h", "240": "4h",
+}
 
 # Lowercase exchange name -> TradingView screener market, mirroring the
 # reference EXCHANGE_SCREENER (validators.py:28) for every venue this project
@@ -66,12 +77,6 @@ EXCHANGE_NAME_TO_TV_MARKET: dict[str, str] = {
     "tadawul": "ksa", "tasi": "ksa",
 }
 
-# TA-only venues (reference _TA_ONLY_SCREENERS): tradingview-screener returns
-# zero rows for these markets, so the multi-timeframe scanner path must never
-# query them (reference comment: "scanner / multi-timeframe paths ... never
-# query an unsupported market").
-_TA_ONLY_EXCHANGES = frozenset({"oanda", "fx_idc", "fxcm", "tvc", "capitalcom"})
-
 
 def _fetch_analysis(screener: str, interval: str, symbols: list[str], context: str):
     """tradingview_ta.get_multiple_analysis with interval-mapped codes.
@@ -81,7 +86,7 @@ def _fetch_analysis(screener: str, interval: str, symbols: list[str], context: s
     the provider's _INTERVAL map is reused here to translate. On any upstream
     failure the message is folded into a ProviderError (no internals leaked).
     """
-    code = _CODE_BY_PROJECT_INTERVAL.get(interval, interval)
+    code = _TA_INTERVAL.get(interval, interval)
     try:
         return tradingview_ta.get_multiple_analysis(
             screener=screener, interval=code, symbols=symbols)
@@ -672,13 +677,12 @@ class NotFoundError(ProviderError):
 
 def candle_pattern(exchange: str, timeframe: str = "15m", pattern_length: int = 3,
                    min_size_increase: float = 10.0, limit: int = 15) -> dict:
-    """Advanced candle pattern scan: TradingView screener (Query) first, then
-    tradingview_ta single-timeframe fallback (reference advanced_candle_pattern).
+    """Advanced candle pattern scan: multi-timeframe TA pass first, then the
+    single-timeframe TA fallback (reference advanced_candle_pattern).
+
+    2026-12-02: the TradingView screener pass was removed (its PyPI package was
+    deleted upstream); both passes now go through tradingview_ta.
     """
-    if exchange.strip().lower() in _TA_ONLY_EXCHANGES:
-        raise ProviderError(
-            f"candle_pattern: exchange {exchange!r} has no screener market "
-            "(TA-only venue); use a stock or crypto exchange")
     symbols = _symbols_for(exchange)
     symbols = symbols[:min(limit * 2, 100)]
     try:
@@ -702,38 +706,24 @@ def candle_pattern(exchange: str, timeframe: str = "15m", pattern_length: int = 
 
 def _multi_tf_patterns(exchange: str, symbols: list[str], base_tf: str,
                        length: int, min_increase: float) -> list[dict]:
-    from tradingview_screener import Column, Query
-
     from ._tv_math import compute_candle_pattern_score
 
-    tf_map = {"5m": "5", "15m": "15", "1h": "60", "4h": "240", "1D": "1D"}
-    tv_interval = tf_map.get(base_tf, "15")
-
-    cols = [
-        f"open|{tv_interval}", f"close|{tv_interval}",
-        f"high|{tv_interval}", f"low|{tv_interval}",
-        f"volume|{tv_interval}", "RSI",
-    ]
-
     market = EXCHANGE_NAME_TO_TV_MARKET.get(exchange.strip().lower(), "crypto")
-    q = (Query().set_markets(market).select(*cols)
-         .where(Column("exchange") == exchange.upper()).limit(len(symbols)))
-
-    _total, df = q.get_scanner_data()
-    if df is None or df.empty:
-        return []
+    analysis = _fetch_analysis(market, base_tf, symbols, "candle_pattern")
 
     results = []
-    for _, row in df.iterrows():
-        symbol = row.get("ticker", "")
+    for symbol, a in analysis.items():
+        if a is None:
+            continue
         try:
+            raw = a.indicators
             ind = {
-                "open": row.get(f"open|{tv_interval}"),
-                "close": row.get(f"close|{tv_interval}"),
-                "high": row.get(f"high|{tv_interval}"),
-                "low": row.get(f"low|{tv_interval}"),
-                "volume": row.get(f"volume|{tv_interval}", 0),
-                "RSI": row.get("RSI", 50),
+                "open": raw.get("open"),
+                "close": raw.get("close"),
+                "high": raw.get("high"),
+                "low": raw.get("low"),
+                "volume": raw.get("volume") or 0,
+                "RSI": raw.get("RSI") if raw.get("RSI") is not None else 50,
             }
             if not all([ind["open"], ind["close"], ind["high"], ind["low"]]):
                 continue
@@ -1124,7 +1114,7 @@ def egx_overview(timeframe: str = "1D", limit: int = 10) -> dict:
 
 
 def egx_sector_scan(sector: str = "", timeframe: str = "1D", limit: int = 20) -> dict:
-    """Scan EGX stocks by sector (live via Query().set_markets("egypt") and
+    """Scan EGX stocks by sector (live via tradingview_ta and
     tradingview_ta — no hardcoded result tables), or list available sectors."""
     from ..data.egx_sectors import get_all_sectors, get_sector, get_symbols_by_sector
     from ._tv_math import compute_metrics
@@ -1543,8 +1533,8 @@ def egx_trade_plan(symbol: str, timeframe: str = "1D") -> dict:
 def egx_fibonacci(symbol: str, lookback: str = "52W", timeframe: str = "1D") -> dict:
     """Fibonacci retracement analysis for one EGX stock.
 
-    Swing high/low come from the live scanner (Query with period high/low
-    columns), falling back to TradingView pivot points.
+    Swing high/low come from the tradingview_ta period high/low indicators,
+    falling back to TradingView pivot points when the interval is missing.
     """
     from ..data.egx_sectors import get_sector
     from ._tv_math import (
@@ -1569,33 +1559,25 @@ def egx_fibonacci(symbol: str, lookback: str = "52W", timeframe: str = "1D") -> 
         "ALL": ("High.All", "Low.All"),
     }
 
-    swing_high: float | None = None
-    swing_low: float | None = None
-    swing_source: str | None = None
-
-    try:
-        from tradingview_screener import Query
-        high_col, low_col = lookback_columns[lookback]
-        q = (Query().set_markets("egypt").select("close", high_col, low_col)
-             .set_tickers([full_symbol]))
-        _, df = q.get_scanner_data()
-        if df is not None and not df.empty:
-            row = df.iloc[0]
-            h = row.get(high_col)
-            ll = row.get(low_col)
-            if h is not None and ll is not None and h > ll:
-                swing_high = float(h)
-                swing_low = float(ll)
-                swing_source = f"screener ({lookback} period high/low)"
-    except Exception:  # noqa: BLE001, S110 - fall back to pivot points
-        pass
-
     analysis = _fetch_analysis(screener, timeframe, [full_symbol], "egx_fibonacci")
 
     if full_symbol not in analysis or analysis[full_symbol] is None:
         raise NotFoundError(f"No data found for {full_symbol}")
 
     ind = analysis[full_symbol].indicators
+
+    swing_high: float | None = None
+    swing_low: float | None = None
+    swing_source: str | None = None
+
+    high_col, low_col = lookback_columns[lookback]
+    h = ind.get(high_col)
+    ll = ind.get(low_col)
+    if isinstance(h, (int, float)) and isinstance(ll, (int, float)) and h > ll:
+        swing_high = float(h)
+        swing_low = float(ll)
+        swing_source = f"TA indicators ({lookback} period high/low)"
+
     close = ind.get("close")
     if not close:
         raise ProviderError(f"No price data for {full_symbol}")

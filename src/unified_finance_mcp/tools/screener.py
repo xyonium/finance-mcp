@@ -1,11 +1,14 @@
-"""run_screener: stock screener, tradingview first with fmp fallback (US).
+"""run_screener: FMP company screener (US only).
 
 filters is {"field": {"min": x, "max": y}}; fields are the FILTER_COLUMNS keys
 (price, market_cap, pe_ratio, change_percent, volume, dividend_yield, rsi).
-The fmp fallback (FmpProvider.screener) maps only the native company-screener
-params (marketCapMoreThan/LowerThan, priceMoreThan/LowerThan,
-volumeMoreThan/LowerThan, dividendMoreThan/LowerThan, limit) — other fields
-are tv-only and make the fmp path raise NotFound so routing surfaces it.
+FmpProvider.screener maps only the native company-screener params
+(marketCapMoreThan/LowerThan, priceMoreThan/LowerThan, volumeMoreThan/LowerThan,
+dividendMoreThan/LowerThan, limit) — other fields raise NotFound so the routing
+error surface stays honest.
+
+The TradingView screener backend was removed on 2026-12-02 after its PyPI
+package (tradingview_screener) was deleted upstream.
 """
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ from ..providers.tradingview import FILTER_COLUMNS, SORT_COLUMNS
 from ._routing import route_and_call
 from ._sanitize import sanitize
 
-CHAIN = ["tradingview", "fmp"]
+CHAIN = ["fmp"]
 
 
 def register(mcp, providers, settings) -> None:
@@ -22,16 +25,17 @@ def register(mcp, providers, settings) -> None:
     async def run_screener(market: str = "US", filters: dict | None = None,
                            sort: str = "market_cap", order: str = "desc",
                            limit: int = 25, source: str = "auto") -> dict:
-        """Screen stocks by market and numeric filters.
+        """Screen US stocks by market and numeric filters.
 
         `filters` is {"field": {"min": x, "max": y}}; available fields:
         price, market_cap, pe_ratio, change_percent, volume, dividend_yield,
-        rsi (pe_ratio/change_percent/rsi are tv-only). `sort` may be any
-        filter field or "name"; `order` is asc | desc. `source` may be auto |
-        tradingview | fmp (fmp is US-centric and maps only market_cap, price,
-        volume, dividend_yield). Returns {"data": [row, ...]} on success, or
-        the routing error dict at the top level on failure — callers check
-        `"error" in out`.
+        rsi. Only market_cap, price, volume and dividend_yield are actually
+        served (FMP company screener); pe_ratio/change_percent/rsi raise
+        not_found. `sort` may be any filter field or "name"; `order` is
+        asc | desc. `source` is auto | fmp (US only — the TradingView screener
+        backend was removed upstream on 2026-12-02). Returns
+        {"data": [row, ...]} on success, or the routing error dict at the top
+        level on failure — callers check `"error" in out`.
         """
         filters = filters or {}
         if not isinstance(filters, dict):

@@ -5,7 +5,7 @@ Vendored: the symbol->sector ``EGX_SECTORS`` map, ``SECTOR_DISPLAY_NAMES``,
 ``get_currency`` and the USD-listing set. Per the Task 14 spec the
 ``EGX_SECTOR_META`` market-cap snapshot is NOT vendored — the egx_market
 sector_scan/screener actions recompute everything live from TradingView data
-(Query().set_markets("egypt") / get_multiple_analysis), no hardcoded results.
+(tradingview_ta get_multiple_analysis), no hardcoded results.
 """
 from __future__ import annotations
 

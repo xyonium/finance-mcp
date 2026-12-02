@@ -912,30 +912,6 @@ def test_exchange_name_to_tv_market_matches_reference_subset():
         _REFERENCE_EXCHANGE_NAME_TO_TV_MARKET
 
 
-class FakePatternQuery:
-    """Captures set_markets; get_scanner_data returns an empty frame."""
-
-    def __init__(self):
-        self.markets = None
-
-    def set_markets(self, *markets):
-        self.markets = markets
-        return self
-
-    def select(self, *cols):
-        return self
-
-    def where(self, *exprs):
-        return self
-
-    def limit(self, n):
-        return self
-
-    def get_scanner_data(self):
-        import pandas as pd
-        return 0, pd.DataFrame()
-
-
 @pytest.mark.parametrize("exchange,expected", [
     ("egx", "egypt"), ("EGX", "egypt"), ("nasdaq", "america"),
     ("kucoin", "crypto"), ("bist", "turkey"), ("hkex", "hongkong"),
@@ -943,41 +919,40 @@ class FakePatternQuery:
 def test_multi_tf_patterns_market_lookup(monkeypatch, exchange, expected):
     from unified_finance_mcp.tools import _tv_scanners
 
-    q = FakePatternQuery()
-    monkeypatch.setattr("tradingview_screener.Query", lambda: q)
+    captured = {}
+
+    def fake_gma(screener, interval, symbols):
+        captured.update(screener=screener, interval=interval)
+        return {}
+
+    # 2026-12-02: the screener pass was replaced by tradingview_ta, so the
+    # market slug must reach get_multiple_analysis (network layer only).
+    monkeypatch.setattr("tradingview_ta.get_multiple_analysis", fake_gma)
     out = _tv_scanners._multi_tf_patterns(exchange, [], "15m", 3, 10.0)
     assert out == []
-    assert q.markets == (expected,)
+    assert captured["screener"] == expected
 
 
-def test_candle_pattern_ta_only_venue_raises_before_query(monkeypatch):
+def test_candle_pattern_unknown_venue_raises():
     from unified_finance_mcp.errors import ProviderError
     from unified_finance_mcp.tools import _tv_scanners
 
-    def boom():
-        raise AssertionError("Query must not be instantiated for TA-only venues")
-
-    monkeypatch.setattr("tradingview_screener.Query", boom)
-    for venue in ("oanda", "fx_idc", "fxcm", "tvc", "capitalcom"):
-        with pytest.raises(ProviderError) as exc:
-            _tv_scanners.candle_pattern(venue, "15m")
-        assert "TA-only" in str(exc.value) or "no screener market" in str(exc.value)
+    with pytest.raises(ProviderError, match="No symbols found"):
+        _tv_scanners.candle_pattern("oanda", "15m")
 
 
-async def test_tv_analyze_candle_pattern_ta_only_venue_tool_error(monkeypatch):
+async def test_tv_analyze_candle_pattern_unknown_venue_tool_error(monkeypatch):
     from unified_finance_mcp.tools import containers as containers_mod
 
-    def boom():
-        raise AssertionError("Query must not be instantiated for TA-only venues")
+    def boom(screener, interval, symbols):
+        raise AssertionError("TA must not run without a vendored symbol list")
 
-    monkeypatch.setattr("tradingview_screener.Query", boom)
+    monkeypatch.setattr("tradingview_ta.get_multiple_analysis", boom)
     out = await containers_mod.tv_analyze("candle_pattern", symbol="EURUSD",
                                           exchange="oanda")
     assert isinstance(out, dict)
     assert "error" in out and "oanda" in out["error"]
 
-
-# F4: container error dicts preserve the ProviderError kind.
 
 async def test_container_preserves_rate_limited_kind(monkeypatch):
     from unified_finance_mcp.errors import RateLimited

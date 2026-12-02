@@ -16,7 +16,6 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import pandas as pd
 import pytest
 
 from unified_finance_mcp.data import coinlist
@@ -149,59 +148,34 @@ async def test_tv_scan_defaults_resolve_nasdaq_symbols(monkeypatch):
     assert captured["screener"] == "america"
 
 
-class FakeEndToEndQuery:
-    """Captures set_markets/limit and returns a candle-pattern-detectable row."""
-
-    def __init__(self):
-        self.markets = None
-        self.limit_arg = None
-
-    def set_markets(self, *markets):
-        self.markets = markets
-        return self
-
-    def select(self, *cols):
-        return self
-
-    def where(self, *exprs):
-        return self
-
-    def limit(self, n):
-        self.limit_arg = n
-        return self
-
-    def get_scanner_data(self):
-        # Container timeframe "1d" -> code "1D", so the multi-TF main path
-        # selects "open|1D"/"close|1D"/... columns. The row is crafted to
-        # satisfy compute_candle_pattern_score (detected: body ratio, momentum,
-        # volume) so the MAIN path returns results and the TA fallback never
-        # runs (hermetic: the fallback would call real tradingview_ta).
-        rows = [{"ticker": "EGX:COMI", "open|1D": 100.0, "close|1D": 108.0,
-                 "high|1D": 108.5, "low|1D": 99.5, "volume|1D": 60000.0,
-                 "RSI": 60.0}]
-        return 1, pd.DataFrame(rows)
+class _FakeAnalysis:
+    def __init__(self, indicators):
+        self.indicators = indicators
 
 
 async def test_tv_analyze_candle_pattern_egx_end_to_end(monkeypatch):
-    q = FakeEndToEndQuery()
+    captured = {}
 
-    class FakeColumn:
-        def __init__(self, name):
-            self.name = name
+    def fake_gma(screener, interval, symbols):
+        captured.update(screener=screener, interval=interval,
+                        count=len(symbols))
+        # Row crafted to satisfy compute_candle_pattern_score (body ratio,
+        # momentum, volume) so the MAIN multi-TF path returns results.
+        ind = {"open": 100.0, "close": 108.0, "high": 108.5, "low": 99.5,
+               "volume": 60000.0, "RSI": 60.0}
+        return {"EGX:COMI": _FakeAnalysis(ind)}
 
-        def __eq__(self, other):
-            return {"col": self.name, "eq": other}
-
-    # Network layer only: the screener Query. _symbols_for / coinlist are the
-    # REAL code path — the multi-TF main path must consume the vendored list.
-    monkeypatch.setattr("tradingview_screener.Query", lambda: q)
-    monkeypatch.setattr("tradingview_screener.Column", FakeColumn)
+    # Network layer only: tradingview_ta.get_multiple_analysis (2026-12-02: the
+    # screener Query pass was removed). _symbols_for / coinlist are the REAL
+    # code path — the multi-TF main path must consume the vendored list.
+    monkeypatch.setattr("tradingview_ta.get_multiple_analysis", fake_gma)
     out = await containers_mod.tv_analyze("candle_pattern", symbol="COMI",
                                           exchange="egx")
     assert "error" not in out
-    assert q.markets == ("egypt",)  # F3 market map, not the dead "crypto" path
-    assert q.limit_arg == 30  # min(limit*2, 100) vendored symbols passed in
+    assert captured["screener"] == "egypt"  # F3 market map, not "crypto"
+    assert captured["count"] == 30  # min(limit*2, 100) vendored symbols
     data = out["data"]
     assert data["method"] == "multi-timeframe"  # main path, not the TA fallback
     assert data["total_found"] >= 1
     assert data["data"][0]["symbol"] == "EGX:COMI"
+

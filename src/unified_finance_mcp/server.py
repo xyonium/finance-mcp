@@ -8,10 +8,6 @@ import logging
 import os
 import sys
 
-# Eager-import on the main thread: tradingview_screener's first Query() lazily
-# imports pandas and can deadlock inside an anyio worker (tradingview-mcp#91).
-import pandas  # noqa: F401
-import tradingview_screener  # noqa: F401
 from mcp.server.fastmcp import FastMCP
 from starlette.responses import JSONResponse
 
