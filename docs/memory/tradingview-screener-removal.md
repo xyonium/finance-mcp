@@ -33,3 +33,20 @@
 
 - mcpo 当前 `finance` 用 `uvx --offline`（2026-12-02 应急），依赖 uv 缓存里的解析结果；缓存清理/镜像再升缓存版本会断，发版后应改回 `--refresh`。
 - compose 里 `mcpo.user: "0:0"` 是同日修复（新镜像默认 `USER 1000`，写不了 root 属主的 `/config/uv-cache`，导致崩溃循环 1009 次），不要丢。
+
+## 2026-12-03 追加：screener 迁到 Yahoo（L1.5）
+
+- FMP 免费档实测**不支持** company-screener：`/api/v3/stock-screener` 403 legacy、
+  `/stable/company-screener` 402 Restricted Endpoint → `run_screener` 曾经等于不可用。
+- 新 backend：`YahooProvider.screener()`（yfinance >=1.8 的 `yf.screen` + `EquityQuery`），
+  免费、无需 key、US only、单次 ≤250 行；`CHAIN=["yahoo"]`，`source="fmp"` 仅作显式 legacy。
+- 可用字段：price / market_cap / pe_ratio / change_percent / volume / dividend_yield；
+  `rsi` 不是 Yahoo screener 字段，工具层直接拒绝（不再走路由）。
+- 字段映射（yfinance 1.8.0 实测）：intradayprice / intradaymarketcap /
+  peratio.lasttwelvemonths / percentchange / dayvolume / **dividendyield**（无
+  `.lasttwelvemonths` 后缀）。
+- 实现要点：`size` 与 `count` 同时传（yfinance 会给自定义查询补默认 count=25）；
+  无过滤时不能构造单操作数 AND（ValueError）；`change_percent`/`dividend_yield`
+  是 Yahoo 的百分数直通（0.44 = 0.44%）；`region=us` 含 OTC/ADR。
+- 测试：`tests/test_provider_yahoo.py` 的 screener 段 + `tests/test_tools_screener.py`；
+  respx 不可用（yfinance 走 curl_cffi），monkeypatch `yf.screen`。

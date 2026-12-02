@@ -10,4 +10,4 @@
 - [cliproxy-kimi-tools 归属](cliproxy-kimi-tools-ownership.md) — 是用户自己的 Go 插件，透明转发，改它零协调成本
 - [从 Claude Code 迁到 DSH](dsh-migration.md) — 迁了什么、为什么、以后别引入 `.claude/` 依赖
 - [2026-11-18 K-Dense 缺口源裁决](kdense-source-intake.md) — EDGAR / World Bank 透传 / Treasury 曲线入库；BLS 经 Jina Reader 作月度备份；Census、BEA、ECB 等暂缓及理由
-- [2026-12-02 tradingview_screener 上游删除](tradingview-screener-removal.md) — PyPI/GitHub 双双消失（疑似 TradingView 律师函）；L1 已摘依赖、screener 改 FMP；tradingview_ta 待 L2 移除
+- [2026-12-02 tradingview_screener 上游删除](tradingview-screener-removal.md) — PyPI/GitHub 双双消失（疑似 TradingView 律师函）；L1 已摘依赖；screener 已迁 Yahoo（FMP 免费档不支持 screener）；tradingview_ta 待 L2 移除

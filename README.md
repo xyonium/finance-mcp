@@ -314,9 +314,10 @@ After:
 
 The same credentials carry over; yfinance and tradingview need no key (they are
 backed by `yfinance` and `tradingview-ta` in-process, which also removes the
-Python ≥3.14 wrapper constraint mcpo hit). `run_screener` is FMP-only since
-2026-12-02: the `tradingview_screener` package was deleted from PyPI upstream
-(US market, market_cap/price/volume/dividend_yield filters).
+Python ≥3.14 wrapper constraint mcpo hit). `run_screener` uses Yahoo's Equity
+Screener (keyless, US only, ≤250 rows/request) since 2026-12-02, after the
+`tradingview_screener` package was deleted from PyPI; `rsi` is not a Yahoo
+screener field, and `source="fmp"` is a paid legacy path.
 
 ## Tool quick reference
 
@@ -328,7 +329,7 @@ Python ≥3.14 wrapper constraint mcpo hit). `run_screener` is FMP-only since
 | `get_financial_report` | Income / balance / cashflow statements, annual or quarterly |
 | `get_news` | Symbol news, or global headlines with `symbol=None` |
 | `get_technical_indicators` | Ratings summary + indicator values (`summary` or named indicators) |
-| `run_screener` | Screen US stocks via FMP by numeric filters (market_cap/price/volume/dividend_yield), sorted and limited; TradingView screener backend retired 2026-12-02 |
+| `run_screener` | Screen US stocks via Yahoo's keyless Equity Screener: price / market_cap / pe_ratio / change_percent / volume / dividend_yield (+ sort, asc|desc, limit ≤250); `rsi` unsupported; `source="fmp"` is the paid legacy path |
 | `get_ownership` | Major / institutional / mutual-fund holders, insider transactions & summary |
 | `get_events_calendar` | Earnings, dividends, IPO calendar (date range optional) |
 | `get_economic_data` | Macro series in three vocabularies: the 8 canonical indicators (GDP, CPI, unemployment, …), **any World Bank indicator code** (`NY.GDP.MKTP.CD` + `country`/`start`/`end`), or the US Treasury pseudo-indicators `TREASURY_YIELD_CURVE` (full 1Mo–30Y par curve, `period`=YYYY-MM) / `TREASURY_DEBT` / `TREASURY_AVG_INTEREST_RATE` / `TREASURY_MTS_OUTLAYS` |

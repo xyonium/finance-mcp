@@ -461,3 +461,139 @@ async def test_history_without_a_date_column_is_drift(monkeypatch):
     p = make_provider(monkeypatch, t)
     with pytest.raises(UpstreamDrift, match="no date column"):
         await p.history(parse_symbol("AAPL"), interval="1d")
+
+
+# ── Yahoo Equity Screener (yf.screen + EquityQuery) ────────────────────────
+
+def make_screener(monkeypatch, result=None, exc=None, capture=None):
+    """Patch yfinance.screen (curl_cffi under the hood: respx can't see it)."""
+    import yfinance as yf
+
+    def fake_screen(query, **kwargs):
+        if capture is not None:
+            capture.update(query=query, **kwargs)
+        if exc is not None:
+            raise exc
+        return result
+
+    monkeypatch.setattr(yf, "screen", fake_screen)
+    return YahooProvider(get_settings())
+
+
+async def test_screener_builds_region_and_all_filter_queries(monkeypatch):
+    cap = {}
+    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL"}]}, capture=cap)
+    await p.screener(filters={"price": {"min": 10, "max": 20},
+                              "market_cap": {"min": 1e9},
+                              "volume": {"max": 5e6},
+                              "pe_ratio": {"min": 5},
+                              "change_percent": {"min": 1},
+                              "dividend_yield": {"min": 2}}, limit=7)
+    q = cap["query"].to_dict()
+    assert q["operator"] == "AND"
+    ops = q["operands"]
+    assert ops[0] == {"operator": "EQ", "operands": ["region", "us"]}
+    pairs = {(o["operator"], o["operands"][0]) for o in ops[1:]}
+    assert pairs == {("BTWN", "intradayprice"), ("GTE", "intradaymarketcap"),
+                     ("LTE", "dayvolume"), ("GTE", "peratio.lasttwelvemonths"),
+                     ("GTE", "percentchange"), ("GTE", "dividendyield")}
+    assert cap["size"] == 7 and cap["count"] == 7 and cap["offset"] == 0
+    assert cap["sortField"] == "intradaymarketcap" and cap["sortAsc"] is False
+
+
+async def test_screener_no_filters_uses_single_region_query(monkeypatch):
+    cap = {}
+    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL"}]}, capture=cap)
+    await p.screener()
+    assert cap["query"].to_dict() == {"operator": "EQ", "operands": ["region", "us"]}
+
+
+async def test_screener_name_sort_uses_ticker(monkeypatch):
+    cap = {}
+    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL"}]}, capture=cap)
+    await p.screener(sort="name", order="asc")
+    assert cap["sortField"] == "ticker" and cap["sortAsc"] is True
+
+
+async def test_screener_rsi_filter_is_not_found_without_network(monkeypatch):
+    import yfinance as yf
+    monkeypatch.setattr(yf, "screen",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            AssertionError("no network for unsupported field")))
+    p = YahooProvider(get_settings())
+    with pytest.raises(NotFound, match="rsi"):
+        await p.screener(filters={"rsi": {"min": 70}})
+    with pytest.raises(NotFound):
+        await p.screener(sort="rsi")
+
+
+async def test_screener_non_us_is_provider_error_without_network(monkeypatch):
+    import yfinance as yf
+
+    from unified_finance_mcp.errors import ProviderError
+    monkeypatch.setattr(yf, "screen",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            AssertionError("no network for non-US")))
+    p = YahooProvider(get_settings())
+    with pytest.raises(ProviderError, match="US-only"):
+        await p.screener(market="HK")
+
+
+async def test_screener_normalizes_quote_fields(monkeypatch):
+    quote = {"symbol": "AAPL", "shortName": "Apple Inc.",
+             "fullExchangeName": "NasdaqGS", "currency": "USD",
+             "regularMarketPrice": 189.5, "marketCap": 2.9e12,
+             "trailingPE": 31.2, "regularMarketChangePercent": 1.25,
+             "regularMarketVolume": 50_000_000, "dividendYield": 0.44}
+    p = make_screener(monkeypatch, {"quotes": [quote]})
+    rows = await p.screener()
+    assert rows == [{
+        "symbol": "AAPL", "name": "Apple Inc.", "exchange": "NasdaqGS",
+        "currency": "USD", "price": 189.5, "market_cap": 2.9e12,
+        "pe_ratio": 31.2, "change_percent": 1.25,
+        "volume": 50_000_000, "dividend_yield": 0.44, "source": "yahoo"}]
+
+
+async def test_screener_missing_values_stay_none(monkeypatch):
+    quote = {"symbol": "AAPL", "regularMarketPrice": 189.5, "dividendYield": 0}
+    p = make_screener(monkeypatch, {"quotes": [quote]})
+    rows = await p.screener()
+    assert rows[0]["pe_ratio"] is None and rows[0]["market_cap"] is None
+    assert rows[0]["dividend_yield"] == 0  # zero is not missing
+    assert "rsi" not in rows[0]
+
+
+async def test_screener_zero_total_without_quotes_is_not_found(monkeypatch):
+    p = make_screener(monkeypatch, {"total": 0})
+    with pytest.raises(NotFound):
+        await p.screener()
+
+
+async def test_screener_empty_quotes_is_not_found(monkeypatch):
+    p = make_screener(monkeypatch, {"quotes": []})
+    with pytest.raises(NotFound):
+        await p.screener()
+
+
+@pytest.mark.parametrize("result", [
+    None, {}, {"quotes": None}, {"quotes": {}},
+    {"quotes": [None]}, {"quotes": [{"symbol": ""}]},
+])
+async def test_screener_malformed_result_is_drift(monkeypatch, result):
+    p = make_screener(monkeypatch, result)
+    with pytest.raises(UpstreamDrift):
+        await p.screener()
+
+
+async def test_screener_bad_numeric_field_is_drift(monkeypatch):
+    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL",
+                                                "regularMarketPrice": "189.5"}]})
+    with pytest.raises(UpstreamDrift, match="regularMarketPrice"):
+        await p.screener()
+
+
+async def test_screener_library_exception_stays_provider_error(monkeypatch):
+    from unified_finance_mcp.errors import ProviderError
+    p = make_screener(monkeypatch, exc=RuntimeError("crumb failed"))
+    with pytest.raises(ProviderError, match="crumb"):
+        await p.screener()

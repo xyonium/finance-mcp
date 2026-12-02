@@ -2,7 +2,8 @@
 
 2026-12-02: the `tradingview_screener` package this module used for
 `screener()` was deleted from PyPI (its GitHub repo disappeared the same day),
-so the screener path is gone and `run_screener` now routes to FMP only. Only the
+so the screener path is gone and `run_screener` now routes to Yahoo's
+Equity Screener (FMP remains an explicit paid legacy path). Only the
 TA ratings path (tradingview_ta) remains here; the filter vocabulary below is
 kept because `tools/screener.py` still validates user-supplied field names
 against it.

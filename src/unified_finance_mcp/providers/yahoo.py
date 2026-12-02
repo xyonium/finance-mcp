@@ -11,6 +11,88 @@ from .base import Provider
 
 _STMT = {"income": "get_income_stmt", "balance": "get_balance_sheet",
          "cashflow": "get_cashflow"}
+# Yahoo Equity Screener (yfinance >= 1.8 `yf.screen` + EquityQuery); keyless,
+# US only. Field names verified against yfinance 1.8.0
+# const.EQUITY_SCREENER_FIELDS: `dividendyield` has no ".lasttwelvemonths"
+# suffix, and `rsi` is not a screener field at all.
+SCREENER_FILTERS = {
+    "price": "intradayprice",
+    "market_cap": "intradaymarketcap",
+    "pe_ratio": "peratio.lasttwelvemonths",
+    "change_percent": "percentchange",
+    "volume": "dayvolume",
+    "dividend_yield": "dividendyield",
+}
+SCREENER_SORT = {**SCREENER_FILTERS, "name": "ticker"}
+SCREENER_MAX = 250  # Yahoo caps `size` at 250 per request
+
+
+def _screener_query(filters: dict | None):
+    """AND of the region gate plus one EquityQuery per supported filter field.
+
+    A single-operand AND is invalid in yfinance (QueryBase raises), so the
+    region-only case returns that query directly.
+    """
+    from yfinance.screener.query import EquityQuery
+
+    conditions = []
+    for field, rng in (filters or {}).items():
+        yahoo_field = SCREENER_FILTERS.get(field)
+        if yahoo_field is None:
+            raise NotFound(f"yahoo screener: filter field {field!r} is not supported "
+                           f"(served: {sorted(SCREENER_FILTERS)})")
+        if not isinstance(rng, dict):
+            raise ProviderError(f"yahoo screener: filter {field!r} must be a dict")
+        lo, hi = rng.get("min"), rng.get("max")
+        if lo is not None and hi is not None:
+            conditions.append(EquityQuery("BTWN", [yahoo_field, lo, hi]))
+        elif lo is not None:
+            conditions.append(EquityQuery("GTE", [yahoo_field, lo]))
+        elif hi is not None:
+            conditions.append(EquityQuery("LTE", [yahoo_field, hi]))
+
+    region = EquityQuery("EQ", ["region", "us"])
+    if not conditions:
+        return region
+    return EquityQuery("AND", [region, *conditions])
+
+
+def _screener_row(quote) -> dict:
+    """Normalize one Yahoo quote. Only upstream fields, missing stays None."""
+    if (not isinstance(quote, dict) or not isinstance(quote.get("symbol"), str)
+            or not quote["symbol"].strip()):
+        raise UpstreamDrift("yahoo screener: quote row without a symbol")
+
+    def num(key):
+        value = quote.get(key)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise UpstreamDrift(f"yahoo screener: {key} is "
+                                f"{type(value).__name__}, not a number")
+        return value
+
+    def text(key):
+        value = quote.get(key)
+        if value is None or isinstance(value, str):
+            return value
+        raise UpstreamDrift(f"yahoo screener: {key} is {type(value).__name__}, not a string")
+
+    return {
+        "symbol": quote["symbol"].strip(),
+        "name": text("shortName") or text("longName"),
+        "exchange": text("fullExchangeName") or text("exchange"),
+        "currency": text("currency"),
+        "price": num("regularMarketPrice"),
+        "market_cap": num("marketCap"),
+        "pe_ratio": num("trailingPE"),
+        "change_percent": num("regularMarketChangePercent"),
+        "volume": num("regularMarketVolume"),
+        "dividend_yield": num("dividendYield"),
+        "source": "yahoo",
+    }
+
+
 _HOLDER = {"major": "major_holders", "institutional": "institutional_holders",
            "mutualfund": "mutualfund_holders",
            "insider_transactions": "insider_transactions",
@@ -295,3 +377,53 @@ class YahooProvider(Provider):
         if not out["price_targets"] and not out["earnings_estimate"]:
             raise NotFound(f"yahoo: no analyst estimates for {parsed.yahoo()}")
         return {"symbol": parsed.yahoo(), **out, "source": self.name}
+
+    async def screener(self, market: str = "US", filters: dict | None = None,
+                       sort: str = "market_cap", order: str = "desc",
+                       limit: int = 25) -> list[dict]:
+        """Yahoo Equity Screener (US only, keyless, yfinance >= 1.8).
+
+        Served filters: price, market_cap, pe_ratio, change_percent, volume,
+        dividend_yield. `rsi` is not a Yahoo screener field and raises
+        NotFound. At most SCREENER_MAX (250) rows per request.
+
+        Units/caveats: `change_percent` and `dividend_yield` are Yahoo's
+        percent values passed through unchanged (0.44 means 0.44%, not a
+        fraction). A `pe_ratio` max filter keeps loss-making rows whose PE is
+        reported as 0. `region=us` includes OTC/ADR listings, not just
+        NYSE/Nasdaq.
+        """
+        if market != "US":
+            raise ProviderError(f"yahoo screener is US-only, got market {market!r}")
+        if (not isinstance(limit, int) or isinstance(limit, bool)
+                or not 1 <= limit <= SCREENER_MAX):
+            raise ProviderError(f"yahoo screener limit must be 1..{SCREENER_MAX}")
+        if sort not in SCREENER_SORT:
+            raise NotFound(f"yahoo screener: sort field {sort!r} is not supported")
+        if order not in ("asc", "desc"):
+            raise ProviderError(f"yahoo screener: order must be asc|desc, got {order!r}")
+
+        query = _screener_query(filters)
+
+        def _call():
+            # count=limit is deliberate: yfinance fills a missing `count`
+            # with its default 25, and Yahoo may honour count over size.
+            return yf.screen(query, offset=0, size=limit, count=limit,
+                             sortField=SCREENER_SORT[sort],
+                             sortAsc=(order == "asc"))
+
+        result = await self._run(_call)
+        if not isinstance(result, dict):
+            raise UpstreamDrift("yahoo screener: result is not a mapping")
+        quotes = result.get("quotes")
+        if quotes is None:
+            # Yahoo may answer a zero-match query with {"total": 0} and no
+            # quotes key; that is "no data", not a schema change.
+            if result.get("total") == 0:
+                raise NotFound("yahoo screener: no rows matched")
+            raise UpstreamDrift("yahoo screener: result has no quotes list")
+        if not isinstance(quotes, list):
+            raise UpstreamDrift("yahoo screener: quotes is not a list")
+        if not quotes:
+            raise NotFound("yahoo screener: no rows matched")
+        return [_screener_row(q) for q in quotes]

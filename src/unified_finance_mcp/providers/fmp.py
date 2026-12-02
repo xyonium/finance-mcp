@@ -260,8 +260,10 @@ class FmpProvider(Provider):
                        limit: int = 25) -> list[dict]:
         """Company-screener fallback. US-centric: FMP has no market param here,
         so any other market is a ProviderError (route_and_call skips fmp then).
-        `sort`/`order` are tv-only (the endpoint has no sort params) and are
-        accepted but ignored — the caller's tv attempt already ordered rows.
+        `sort`/`order` are accepted but ignored (the endpoint has no sort
+        params). This is a PAID legacy path: free keys get HTTP 402, and the
+        automatic chain is Yahoo-only, so fmp is reachable only via an explicit
+        `source="fmp"`.
         """
         if market != "US":
             raise ProviderError(f"fmp screener is US-only, got market {market!r}")

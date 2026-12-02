@@ -21,7 +21,7 @@ dependencies = [
   # this server targets the 1.x FastMCP API used throughout the plan.
   "mcp[cli]>=1.27,<2",
   "httpx>=0.27",
-  "yfinance>=0.2.40",
+  "yfinance>=1.8,<2",
   "tradingview-ta>=3.3",
   "futu-opend-mcp>=0.1.4",
   "pandas>=2",
