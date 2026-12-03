@@ -441,10 +441,13 @@ class YahooProvider(Provider):
             raise UpstreamDrift(f"yahoo screener: asked for {limit} rows, "
                                 f"got {len(rows)}")
         # A whole core column turning None means Yahoo renamed the field: that
-        # is schema drift, not "these stocks have no price". Optional columns
-        # (PE, dividend) may legitimately be empty for a universe subset.
-        if all(r["price"] is None for r in rows):
-            raise UpstreamDrift("yahoo screener: every row lacks regularMarketPrice")
-        if all(r["market_cap"] is None for r in rows):
-            raise UpstreamDrift("yahoo screener: every row lacks marketCap")
+        # is schema drift, not "these stocks have no price". Only judged on a
+        # decent sample: a 1-2 row answer can legitimately be an OTC/ADR line
+        # without marketCap, and a false drift would escalate to contact_admin.
+        if len(rows) >= 3:
+            if all(r["price"] is None for r in rows):
+                raise UpstreamDrift(
+                    "yahoo screener: every row lacks regularMarketPrice")
+            if all(r["market_cap"] is None for r in rows):
+                raise UpstreamDrift("yahoo screener: every row lacks marketCap")
         return rows

@@ -95,11 +95,13 @@ async def test_screener_rejects_unknown_source():
     assert "error" in out and "unknown source" in out["error"]
 
 
-async def test_screener_rejects_empty_range():
+@pytest.mark.parametrize("rng", [{}, {"min": None}, {"max": None},
+                                {"min": None, "max": None}])
+async def test_screener_rejects_empty_range(rng):
     providers = build_providers(get_settings())
     providers["yahoo"].screener = AsyncMock(
         side_effect=AssertionError("must not be called"))
-    out = await _register(providers)(filters={"price": {}})
+    out = await _register(providers)(filters={"price": rng})
     assert "error" in out and "empty range" in out["error"]
 
 

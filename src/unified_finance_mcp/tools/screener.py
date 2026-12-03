@@ -77,10 +77,12 @@ def register(mcp, providers, settings) -> None:
             if not isinstance(rng, dict) or not (set(rng) <= {"min", "max"}):
                 return tool_error(f"invalid range for {field!r}: {rng!r}",
                                   hint="range 用 {\"min\": x, \"max\": y}")
-            if not rng:
+            lo, hi = rng.get("min"), rng.get("max")
+            if lo is None and hi is None:
+                # Covers both {} and {"min": None}/{"max": None}: an empty
+                # range must not silently degrade into an unfiltered screen.
                 return tool_error(f"empty range for {field!r}",
                                   hint="至少要给 min 或 max；不加过滤就不要传该字段")
-            lo, hi = rng.get("min"), rng.get("max")
             if _bad_bound(lo) or _bad_bound(hi):
                 return tool_error(f"invalid bound for {field!r}: {rng!r}",
                                   hint="min/max 必须是有限数字，不能是 NaN/Inf/bool")

@@ -612,15 +612,27 @@ async def test_screener_invalid_order_and_filters_are_provider_errors(monkeypatc
 
 
 async def test_screener_all_none_price_is_drift(monkeypatch):
-    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL",
-                                                "marketCap": 2.9e12}]})
+    p = make_screener(monkeypatch, {"quotes": [
+        {"symbol": "AAPL", "marketCap": 2.9e12},
+        {"symbol": "MSFT", "marketCap": 3.1e12},
+        {"symbol": "NVDA", "marketCap": 3.6e12}]})
     with pytest.raises(UpstreamDrift, match="regularMarketPrice"):
         await p.screener()
 
 
+async def test_screener_small_sample_without_market_cap_is_not_drift(monkeypatch):
+    """A 1-row OTC/ADR answer may legitimately lack marketCap."""
+    p = make_screener(monkeypatch, {"quotes": [{"symbol": "XYZ",
+                                                "regularMarketPrice": 5.0}]})
+    rows = await p.screener(limit=1)
+    assert rows[0]["price"] == 5.0 and rows[0]["market_cap"] is None
+
+
 async def test_screener_all_none_market_cap_is_drift(monkeypatch):
-    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL",
-                                                "regularMarketPrice": 189.5}]})
+    p = make_screener(monkeypatch, {"quotes": [
+        {"symbol": "AAPL", "regularMarketPrice": 189.5},
+        {"symbol": "MSFT", "regularMarketPrice": 420.0},
+        {"symbol": "NVDA", "regularMarketPrice": 152.0}]})
     with pytest.raises(UpstreamDrift, match="marketCap"):
         await p.screener()
 
