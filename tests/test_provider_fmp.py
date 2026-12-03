@@ -324,12 +324,12 @@ async def test_screener_native_param_mapping(monkeypatch):
     assert params["limit"] == "7" and params["apikey"] == "test-key"
 
 
-async def test_screener_tv_only_filter_is_not_found(monkeypatch):
+async def test_screener_unmappable_filter_is_not_found(monkeypatch):
     from unified_finance_mcp.errors import NotFound
     p = make_provider(monkeypatch)
     with pytest.raises(NotFound) as ei:
         await p.screener(market="US", filters={"rsi": {"min": 30}})
-    assert "tv-only" in str(ei.value)
+    assert "not mappable" in str(ei.value)
 
 
 async def test_screener_non_us_market_is_provider_error(monkeypatch):

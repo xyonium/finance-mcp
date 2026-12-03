@@ -465,6 +465,10 @@ async def test_history_without_a_date_column_is_drift(monkeypatch):
 
 # ── Yahoo Equity Screener (yf.screen + EquityQuery) ────────────────────────
 
+def _quote(symbol="AAPL"):
+    return {"symbol": symbol, "regularMarketPrice": 189.5, "marketCap": 2.9e12}
+
+
 def make_screener(monkeypatch, result=None, exc=None, capture=None):
     """Patch yfinance.screen (curl_cffi under the hood: respx can't see it)."""
     import yfinance as yf
@@ -482,7 +486,7 @@ def make_screener(monkeypatch, result=None, exc=None, capture=None):
 
 async def test_screener_builds_region_and_all_filter_queries(monkeypatch):
     cap = {}
-    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL"}]}, capture=cap)
+    p = make_screener(monkeypatch, {"quotes": [_quote()]}, capture=cap)
     await p.screener(filters={"price": {"min": 10, "max": 20},
                               "market_cap": {"min": 1e9},
                               "volume": {"max": 5e6},
@@ -497,20 +501,22 @@ async def test_screener_builds_region_and_all_filter_queries(monkeypatch):
     assert pairs == {("BTWN", "intradayprice"), ("GTE", "intradaymarketcap"),
                      ("LTE", "dayvolume"), ("GTE", "peratio.lasttwelvemonths"),
                      ("GTE", "percentchange"), ("GTE", "dividendyield")}
+    btwn = next(o for o in ops if o["operator"] == "BTWN")
+    assert btwn["operands"] == ["intradayprice", 10, 20]  # min before max
     assert cap["size"] == 7 and cap["count"] == 7 and cap["offset"] == 0
     assert cap["sortField"] == "intradaymarketcap" and cap["sortAsc"] is False
 
 
 async def test_screener_no_filters_uses_single_region_query(monkeypatch):
     cap = {}
-    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL"}]}, capture=cap)
+    p = make_screener(monkeypatch, {"quotes": [_quote()]}, capture=cap)
     await p.screener()
     assert cap["query"].to_dict() == {"operator": "EQ", "operands": ["region", "us"]}
 
 
 async def test_screener_name_sort_uses_ticker(monkeypatch):
     cap = {}
-    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL"}]}, capture=cap)
+    p = make_screener(monkeypatch, {"quotes": [_quote()]}, capture=cap)
     await p.screener(sort="name", order="asc")
     assert cap["sortField"] == "ticker" and cap["sortAsc"] is True
 
@@ -555,10 +561,11 @@ async def test_screener_normalizes_quote_fields(monkeypatch):
 
 
 async def test_screener_missing_values_stay_none(monkeypatch):
-    quote = {"symbol": "AAPL", "regularMarketPrice": 189.5, "dividendYield": 0}
+    quote = {"symbol": "AAPL", "regularMarketPrice": 189.5,
+             "marketCap": 2.9e12, "dividendYield": 0}
     p = make_screener(monkeypatch, {"quotes": [quote]})
     rows = await p.screener()
-    assert rows[0]["pe_ratio"] is None and rows[0]["market_cap"] is None
+    assert rows[0]["pe_ratio"] is None and rows[0]["volume"] is None
     assert rows[0]["dividend_yield"] == 0  # zero is not missing
     assert "rsi" not in rows[0]
 
@@ -567,6 +574,53 @@ async def test_screener_zero_total_without_quotes_is_not_found(monkeypatch):
     p = make_screener(monkeypatch, {"total": 0})
     with pytest.raises(NotFound):
         await p.screener()
+
+
+@pytest.mark.parametrize("limit", [0, 251, True, 2.5])
+async def test_screener_invalid_limit_is_provider_error(monkeypatch, limit):
+    import yfinance as yf
+
+    from unified_finance_mcp.errors import ProviderError
+    monkeypatch.setattr(yf, "screen",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            AssertionError("no network for invalid limit")))
+    p = YahooProvider(get_settings())
+    with pytest.raises(ProviderError):
+        await p.screener(limit=limit)
+
+
+async def test_screener_invalid_order_and_filters_are_provider_errors(monkeypatch):
+    import yfinance as yf
+
+    from unified_finance_mcp.errors import ProviderError
+    monkeypatch.setattr(yf, "screen",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            AssertionError("no network for invalid args")))
+    p = YahooProvider(get_settings())
+    with pytest.raises(ProviderError):
+        await p.screener(order="sideways")
+    with pytest.raises(ProviderError):
+        await p.screener(filters=["price"])  # not a dict
+
+
+async def test_screener_all_none_price_is_drift(monkeypatch):
+    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL",
+                                                "marketCap": 2.9e12}]})
+    with pytest.raises(UpstreamDrift, match="regularMarketPrice"):
+        await p.screener()
+
+
+async def test_screener_all_none_market_cap_is_drift(monkeypatch):
+    p = make_screener(monkeypatch, {"quotes": [{"symbol": "AAPL",
+                                                "regularMarketPrice": 189.5}]})
+    with pytest.raises(UpstreamDrift, match="marketCap"):
+        await p.screener()
+
+
+async def test_screener_more_rows_than_limit_is_drift(monkeypatch):
+    p = make_screener(monkeypatch, {"quotes": [_quote("AAPL"), _quote("MSFT")]})
+    with pytest.raises(UpstreamDrift, match="asked for 1"):
+        await p.screener(limit=1)
 
 
 async def test_screener_empty_quotes_is_not_found(monkeypatch):

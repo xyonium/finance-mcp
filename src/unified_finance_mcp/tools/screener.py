@@ -1,9 +1,10 @@
 """run_screener: Yahoo Equity Screener (US only, keyless).
 
-filters is {"field": {"min": x, "max": y}}; fields are the FILTER_COLUMNS keys
-(price, market_cap, pe_ratio, change_percent, volume, dividend_yield, rsi).
-The Yahoo backend serves six of them (everything except `rsi`, which is not a
-screener field and raises NotFound). At most 250 rows per request (Yahoo cap).
+filters is {"field": {"min": x, "max": y}}; served fields are price,
+market_cap, pe_ratio, change_percent, volume and dividend_yield. `rsi` used to
+be part of the public vocabulary but no backend serves it (it is not a Yahoo
+screener field), so it is rejected before routing. At most 250 rows per
+request (Yahoo cap).
 
 History: the original TradingView screener backend was removed on 2026-12-02
 after its PyPI package (tradingview_screener) was deleted upstream; FMP's
@@ -16,12 +17,16 @@ from __future__ import annotations
 import math
 
 from ..errors import tool_error
-from ..providers.tradingview import FILTER_COLUMNS
 from ..providers.yahoo import SCREENER_FILTERS, SCREENER_MAX, SCREENER_SORT
 from ._routing import route_and_call
 from ._sanitize import sanitize
 
 CHAIN = ["yahoo"]
+
+# Legacy public vocabulary entries that no backend serves any more. Kept only
+# so the tool can explain *why* they are rejected instead of calling them
+# "unknown".
+LEGACY_UNSERVED = frozenset({"rsi"})
 
 
 def _bad_bound(value) -> bool:
@@ -57,10 +62,9 @@ def register(mcp, providers, settings) -> None:
         for field, rng in filters.items():
             if field not in SCREENER_FILTERS:
                 served = ", ".join(sorted(SCREENER_FILTERS))
-                if field in FILTER_COLUMNS:
-                    # rsi is still part of the public vocabulary but no
-                    # backend serves it: say so instead of routing a
-                    # guaranteed failure through the chain.
+                if field in LEGACY_UNSERVED:
+                    # rsi is a legacy vocabulary entry that no backend
+                    # serves: say so instead of routing a guaranteed failure.
                     return tool_error(
                         f"filter field {field!r} is not served by the Yahoo screener",
                         hint=f"可用 FILTER 字段: {served}（{field} 无可用数据源）")
@@ -69,6 +73,9 @@ def register(mcp, providers, settings) -> None:
             if not isinstance(rng, dict) or not (set(rng) <= {"min", "max"}):
                 return tool_error(f"invalid range for {field!r}: {rng!r}",
                                   hint="range 用 {\"min\": x, \"max\": y}")
+            if not rng:
+                return tool_error(f"empty range for {field!r}",
+                                  hint="至少要给 min 或 max；不加过滤就不要传该字段")
             lo, hi = rng.get("min"), rng.get("max")
             if _bad_bound(lo) or _bad_bound(hi):
                 return tool_error(f"invalid bound for {field!r}: {rng!r}",
@@ -85,6 +92,9 @@ def register(mcp, providers, settings) -> None:
                 or not 1 <= limit <= SCREENER_MAX):
             return tool_error(f"invalid limit {limit!r}",
                               hint=f"limit 为 1..{SCREENER_MAX} 的整数（Yahoo 单次上限）")
+        if source not in ("auto", "yahoo", "fmp"):
+            return tool_error(f"unknown source {source!r}",
+                              hint="source 可用: auto, yahoo, fmp")
         if market != "US":
             return tool_error(f"unsupported market {market!r}",
                               hint="筛选器目前只支持 US（Yahoo Equity Screener）",

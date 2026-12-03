@@ -59,9 +59,32 @@ async def test_screener_explicit_fmp_legacy_path_still_works():
     providers = build_providers(get_settings())
     rows = [{"symbol": "MSFT"}]
     providers["fmp"].screener = AsyncMock(return_value=rows)
+    providers["yahoo"].screener = AsyncMock(
+        side_effect=AssertionError("yahoo must not be called for source=fmp"))
     _set_available(providers, ("fmp",))
-    out = await _register(providers)(source="fmp")
+    out = await _register(providers)(source="fmp", filters={"price": {"min": 5}},
+                                     sort="price", order="asc", limit=3)
     assert out == {"data": rows}
+    assert providers["fmp"].screener.await_args.kwargs == {
+        "market": "US", "filters": {"price": {"min": 5}},
+        "sort": "price", "order": "asc", "limit": 3}
+    providers["yahoo"].screener.assert_not_called()
+
+
+async def test_screener_rejects_unknown_source():
+    providers = build_providers(get_settings())
+    providers["yahoo"].screener = AsyncMock(
+        side_effect=AssertionError("must not be called"))
+    out = await _register(providers)(source="tradingview")
+    assert "error" in out and "unknown source" in out["error"]
+
+
+async def test_screener_rejects_empty_range():
+    providers = build_providers(get_settings())
+    providers["yahoo"].screener = AsyncMock(
+        side_effect=AssertionError("must not be called"))
+    out = await _register(providers)(filters={"price": {}})
+    assert "error" in out and "empty range" in out["error"]
 
 
 async def test_screener_rejects_non_us_before_routing():

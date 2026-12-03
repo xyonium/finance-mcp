@@ -14,8 +14,8 @@
 
 - `pyproject.toml`：删除 `tradingview-screener>=3.0`。
 - `server.py`：删除 `tradingview_screener` eager import（pandas eager import 一并删除——它只是为 Query 的死锁规避）。
-- `providers/tradingview.py`：删除 `screener()` 与 `MARKET_TO_TV_SCREENER`；`FILTER_COLUMNS`/`SORT_COLUMNS` 保留（`tools/screener.py` 仍用于字段校验）。
-- `tools/screener.py`：`CHAIN = ["fmp"]`，docstring 改为 FMP-only（US；market_cap/price/volume/dividend_yield 可用，pe_ratio/change_percent/rsi 返回 not_found）。
+- `providers/tradingview.py`：删除 `screener()` 与 `MARKET_TO_TV_SCREENER`；`FILTER_COLUMNS`/`SORT_COLUMNS` 后来在 2026-12-03 一并删除（Yahoo 迁移后只剩 `LEGACY_UNSERVED={"rsi"}` 用于报错说明）。
+- `tools/screener.py`：当时 `CHAIN = ["fmp"]`（已被 2026-12-03 的 Yahoo 迁移取代，见下文）。
 - `tools/_tv_scanners.py`：两处 `Query` 改为走 `tradingview_ta`：
   - `_multi_tf_patterns` → `_fetch_analysis`（screener slug 仍由 `EXCHANGE_NAME_TO_TV_MARKET` 决定）；
   - `egx_fibonacci` → 从 TA `indicators` 读 `High.1M/3M/6M`、`price_52_week_*`、`High.All`，缺失时回退 pivot R3/S3（原行为）。

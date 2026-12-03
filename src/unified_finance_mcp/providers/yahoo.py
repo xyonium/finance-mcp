@@ -403,7 +403,15 @@ class YahooProvider(Provider):
         if order not in ("asc", "desc"):
             raise ProviderError(f"yahoo screener: order must be asc|desc, got {order!r}")
 
-        query = _screener_query(filters)
+        if filters is not None and not isinstance(filters, dict):
+            raise ProviderError("yahoo screener: filters must be a dict")
+        try:
+            query = _screener_query(filters)
+        except (NotFound, ProviderError):
+            raise
+        except Exception as e:  # yfinance validates field names in EquityQuery
+            raise UpstreamDrift("yahoo screener: query construction failed: "
+                                f"{str(e)[:200]}") from e
 
         def _call():
             # count=limit is deliberate: yfinance fills a missing `count`
@@ -426,4 +434,15 @@ class YahooProvider(Provider):
             raise UpstreamDrift("yahoo screener: quotes is not a list")
         if not quotes:
             raise NotFound("yahoo screener: no rows matched")
-        return [_screener_row(q) for q in quotes]
+        rows = [_screener_row(q) for q in quotes]
+        if len(rows) > limit:
+            raise UpstreamDrift(f"yahoo screener: asked for {limit} rows, "
+                                f"got {len(rows)}")
+        # A whole core column turning None means Yahoo renamed the field: that
+        # is schema drift, not "these stocks have no price". Optional columns
+        # (PE, dividend) may legitimately be empty for a universe subset.
+        if all(r["price"] is None for r in rows):
+            raise UpstreamDrift("yahoo screener: every row lacks regularMarketPrice")
+        if all(r["market_cap"] is None for r in rows):
+            raise UpstreamDrift("yahoo screener: every row lacks marketCap")
+        return rows

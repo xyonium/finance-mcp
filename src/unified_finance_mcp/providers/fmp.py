@@ -271,7 +271,7 @@ class FmpProvider(Provider):
         for field, rng in (filters or {}).items():
             prefix = _SCREENER_PREFIX.get(field)
             if prefix is None:
-                raise NotFound(f"fmp: filter field {field!r} is tv-only "
+                raise NotFound(f"fmp: filter field {field!r} is not mappable "
                                f"(mappable: {sorted(_SCREENER_PREFIX)})")
             if "min" in rng:
                 params[f"{prefix}MoreThan"] = rng["min"]
