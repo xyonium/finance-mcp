@@ -426,8 +426,10 @@ class YahooProvider(Provider):
         quotes = result.get("quotes")
         if quotes is None:
             # Yahoo may answer a zero-match query with {"total": 0} and no
-            # quotes key; that is "no data", not a schema change.
-            if result.get("total") == 0:
+            # quotes key; that is "no data", not a schema change. `type is int`
+            # keeps a boolean False from being read as the number zero.
+            total = result.get("total")
+            if type(total) is int and total == 0:
                 raise NotFound("yahoo screener: no rows matched")
             raise UpstreamDrift("yahoo screener: result has no quotes list")
         if not isinstance(quotes, list):

@@ -52,10 +52,14 @@ def register(mcp, providers, settings) -> None:
         backend: its company screener needs a subscription and is never used
         by auto). Values are pass-through: change_percent/dividend_yield are
         Yahoo's percent numbers (0.44 = 0.44%), and region=us includes
-        OTC/ADR. Returns {"data": [row, ...]} on success, or the routing error
-        dict at the top level on failure — callers check `"error" in out`.
+        OTC/ADR, `sort="name"` really sorts by ticker (Yahoo has no name sort),
+        a `pe_ratio` max keeps loss-making rows whose PE is reported as 0, and
+        only real upstream fields are returned (missing values stay null, never
+        inferred). Returns {"data": [row, ...]} on success, or the routing
+        error dict at the top level on failure — callers check `"error" in out`.
         """
-        filters = filters or {}
+        if filters is None:
+            filters = {}
         if not isinstance(filters, dict):
             return tool_error(f"filters must be a dict, got {type(filters).__name__}",
                               hint="格式: {\"field\": {\"min\": x, \"max\": y}}")
@@ -105,7 +109,7 @@ def register(mcp, providers, settings) -> None:
             call=lambda p: p.screener(market=market, filters=filters, sort=sort,
                                       order=order, limit=limit),
             explicit_source=source)
-        if "error" in rows:
+        if isinstance(rows, dict) and "error" in rows:
             return rows
         if not isinstance(rows, list):
             return tool_error(f"provider returned {type(rows).__name__}, expected rows",

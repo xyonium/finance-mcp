@@ -71,6 +71,22 @@ async def test_screener_explicit_fmp_legacy_path_still_works():
     providers["yahoo"].screener.assert_not_called()
 
 
+@pytest.mark.parametrize("bad", [[], "", 0])
+async def test_screener_rejects_falsy_non_dict_filters(bad):
+    providers = build_providers(get_settings())
+    providers["yahoo"].screener = AsyncMock(
+        side_effect=AssertionError("must not be called"))
+    out = await _register(providers)(filters=bad)
+    assert "error" in out and "dict" in out["error"]
+
+
+async def test_screener_non_list_provider_result_is_tool_error():
+    providers = build_providers(get_settings())
+    providers["yahoo"].screener = AsyncMock(return_value=None)
+    out = await _register(providers)()
+    assert "error" in out and "NoneType" in out["error"]
+
+
 async def test_screener_rejects_unknown_source():
     providers = build_providers(get_settings())
     providers["yahoo"].screener = AsyncMock(

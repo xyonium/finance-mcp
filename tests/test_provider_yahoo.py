@@ -570,6 +570,14 @@ async def test_screener_missing_values_stay_none(monkeypatch):
     assert "rsi" not in rows[0]
 
 
+@pytest.mark.parametrize("total", [False, 5, "0"])
+async def test_screener_nonzero_or_nonint_total_without_quotes_is_drift(
+        monkeypatch, total):
+    p = make_screener(monkeypatch, {"total": total})
+    with pytest.raises(UpstreamDrift):
+        await p.screener()
+
+
 async def test_screener_zero_total_without_quotes_is_not_found(monkeypatch):
     p = make_screener(monkeypatch, {"total": 0})
     with pytest.raises(NotFound):
