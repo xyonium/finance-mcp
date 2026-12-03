@@ -1,6 +1,10 @@
 """Yahoo Finance via yfinance (sync lib -> anyio.to_thread). Keyless, global."""
 from __future__ import annotations
 
+import os
+import threading
+from time import monotonic, sleep
+
 import anyio.to_thread
 import pandas as pd
 import yfinance as yf
@@ -26,6 +30,19 @@ SCREENER_FILTERS = {
 SCREENER_SORT = {**SCREENER_FILTERS, "name": "ticker"}
 SCREENER_MAX = 250  # Yahoo caps `size` at 250 per request
 
+# Yahoo equity exchanges that are NOT OTC/pink-sheet: Nasdaq Global Select /
+# Global / Capital, NYSE, NYSE American (AMEX) and NYSE Arca. The screener's
+# `region=us` gate otherwise lets OTC/ADR/PINK listings in — live sampling on
+# 2026-12-03 put ~40% of a 250-row large-cap sample on PNK/OQX/OID. Set
+# FINANCE_MCP_SCREENER_INCLUDE_OTC=1 to get the unfiltered region=us pool.
+MAJOR_US_EXCHANGES = ("NMS", "NGM", "NCM", "NYQ", "ASE", "PCX")
+_INCLUDE_OTC_ENV = "FINANCE_MCP_SCREENER_INCLUDE_OTC"
+
+
+def _include_otc() -> bool:
+    return os.environ.get(_INCLUDE_OTC_ENV, "").strip().lower() in {
+        "1", "true", "yes", "on"}
+
 
 def _screener_query(filters: dict | None):
     """AND of the region gate plus one EquityQuery per supported filter field.
@@ -35,7 +52,9 @@ def _screener_query(filters: dict | None):
     """
     from yfinance.screener.query import EquityQuery
 
-    conditions = []
+    conditions = [EquityQuery("EQ", ["region", "us"])]
+    if not _include_otc():
+        conditions.append(EquityQuery("IS-IN", ["exchange", *MAJOR_US_EXCHANGES]))
     for field, rng in (filters or {}).items():
         yahoo_field = SCREENER_FILTERS.get(field)
         if yahoo_field is None:
@@ -51,10 +70,11 @@ def _screener_query(filters: dict | None):
         elif hi is not None:
             conditions.append(EquityQuery("LTE", [yahoo_field, hi]))
 
-    region = EquityQuery("EQ", ["region", "us"])
-    if not conditions:
-        return region
-    return EquityQuery("AND", [region, *conditions])
+    # A single-operand AND is invalid in yfinance, so keep the bare query
+    # when both the exchange filter and the user filters are absent.
+    if len(conditions) == 1:
+        return conditions[0]
+    return EquityQuery("AND", conditions)
 
 
 def _screener_row(quote) -> dict:
@@ -103,6 +123,25 @@ _HOLDER = {"major": "major_holders", "institutional": "institutional_holders",
 class YahooProvider(Provider):
     name = "yahoo"
     markets = None  # global fallback
+
+    def __init__(self, settings):
+        super().__init__(settings)
+        # yfinance bypasses PoliticsClient (it uses curl_cffi); pace screener
+        # calls in-process instead. Kept per instance so tests stay isolated.
+        self._screen_lock = threading.Lock()
+        self._screen_last = 0.0
+
+    def _pace_screen(self) -> None:
+        """Serialize + space yf.screen calls by settings.min_host_delay.
+
+        Runs inside the worker thread (never on the event loop).
+        """
+        delay = float(getattr(self.settings, "min_host_delay", 0.5) or 0.0)
+        with self._screen_lock:
+            wait = delay - (monotonic() - self._screen_last)
+            if wait > 0:
+                sleep(wait)
+            self._screen_last = monotonic()
 
     async def _ticker(self, parsed: ParsedSymbol):
         return yf.Ticker(parsed.yahoo())
@@ -414,6 +453,7 @@ class YahooProvider(Provider):
                                 f"{str(e)[:200]}") from e
 
         def _call():
+            self._pace_screen()
             # count=limit is deliberate: yfinance fills a missing `count`
             # with its default 25, and Yahoo may honour count over size.
             return yf.screen(query, offset=0, size=limit, count=limit,

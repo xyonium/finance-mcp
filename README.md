@@ -329,7 +329,7 @@ screener field, and `source="fmp"` is a paid legacy path.
 | `get_financial_report` | Income / balance / cashflow statements, annual or quarterly |
 | `get_news` | Symbol news, or global headlines with `symbol=None` |
 | `get_technical_indicators` | Ratings summary + indicator values (`summary` or named indicators) |
-| `run_screener` | Screen US stocks via Yahoo's keyless Equity Screener: price / market_cap / pe_ratio / change_percent / volume / dividend_yield (+ sort, asc|desc, limit ≤250); `rsi` unsupported; `source="fmp"` is the paid legacy path |
+| `run_screener` | Screen US stocks via Yahoo's keyless Equity Screener: price / market_cap / pe_ratio / change_percent / volume / dividend_yield (+ sort, asc|desc, limit ≤250). Major exchanges only by default (OTC/pink excluded; `FINANCE_MCP_SCREENER_INCLUDE_OTC=1` opts back in); `rsi` unsupported; `source="fmp"` is the paid legacy path |
 | `get_ownership` | Major / institutional / mutual-fund holders, insider transactions & summary |
 | `get_events_calendar` | Earnings, dividends, IPO calendar (date range optional) |
 | `get_economic_data` | Macro series in three vocabularies: the 8 canonical indicators (GDP, CPI, unemployment, …), **any World Bank indicator code** (`NY.GDP.MKTP.CD` + `country`/`start`/`end`), or the US Treasury pseudo-indicators `TREASURY_YIELD_CURVE` (full 1Mo–30Y par curve, `period`=YYYY-MM) / `TREASURY_DEBT` / `TREASURY_AVG_INTEREST_RATE` / `TREASURY_MTS_OUTLAYS` |

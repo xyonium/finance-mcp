@@ -497,7 +497,12 @@ async def test_screener_builds_region_and_all_filter_queries(monkeypatch):
     assert q["operator"] == "AND"
     ops = q["operands"]
     assert ops[0] == {"operator": "EQ", "operands": ["region", "us"]}
-    pairs = {(o["operator"], o["operands"][0]) for o in ops[1:]}
+    exchange = ops[1]
+    assert exchange["operator"] == "OR"  # IS-IN expands to OR(EQ exchange, ...)
+    assert [o["operands"] for o in exchange["operands"]] == [
+        ["exchange", code] for code in
+        ("NMS", "NGM", "NCM", "NYQ", "ASE", "PCX")]
+    pairs = {(o["operator"], o["operands"][0]) for o in ops[2:]}
     assert pairs == {("BTWN", "intradayprice"), ("GTE", "intradaymarketcap"),
                      ("LTE", "dayvolume"), ("GTE", "peratio.lasttwelvemonths"),
                      ("GTE", "percentchange"), ("GTE", "dividendyield")}
@@ -507,11 +512,36 @@ async def test_screener_builds_region_and_all_filter_queries(monkeypatch):
     assert cap["sortField"] == "intradaymarketcap" and cap["sortAsc"] is False
 
 
-async def test_screener_no_filters_uses_single_region_query(monkeypatch):
+async def test_screener_no_filters_adds_major_exchange_filter(monkeypatch):
+    cap = {}
+    p = make_screener(monkeypatch, {"quotes": [_quote()]}, capture=cap)
+    await p.screener()
+    q = cap["query"].to_dict()
+    assert q["operator"] == "AND"
+    assert q["operands"][0] == {"operator": "EQ", "operands": ["region", "us"]}
+    assert q["operands"][1]["operator"] == "OR"  # majors whitelist
+
+
+async def test_screener_include_otc_env_drops_exchange_filter(monkeypatch):
+    monkeypatch.setenv("FINANCE_MCP_SCREENER_INCLUDE_OTC", "1")
     cap = {}
     p = make_screener(monkeypatch, {"quotes": [_quote()]}, capture=cap)
     await p.screener()
     assert cap["query"].to_dict() == {"operator": "EQ", "operands": ["region", "us"]}
+
+
+async def test_screener_paces_consecutive_calls(monkeypatch):
+    cap = {}
+    p = make_screener(monkeypatch, {"quotes": [_quote()]}, capture=cap)
+    clock = {"t": 100.0}
+    sleeps = []
+    monkeypatch.setattr("unified_finance_mcp.providers.yahoo.monotonic",
+                        lambda: clock["t"])
+    monkeypatch.setattr("unified_finance_mcp.providers.yahoo.sleep",
+                        lambda s: (sleeps.append(s), clock.__setitem__("t", clock["t"] + s)))
+    await p.screener()
+    await p.screener()
+    assert len(sleeps) == 1 and 0 < sleeps[0] <= p.settings.min_host_delay
 
 
 async def test_screener_name_sort_uses_ticker(monkeypatch):

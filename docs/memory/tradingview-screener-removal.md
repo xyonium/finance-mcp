@@ -50,3 +50,17 @@
   是 Yahoo 的百分数直通（0.44 = 0.44%）；`region=us` 含 OTC/ADR。
 - 测试：`tests/test_provider_yahoo.py` 的 screener 段 + `tests/test_tools_screener.py`；
   respx 不可用（yfinance 走 curl_cffi），monkeypatch `yf.screen`。
+
+## 2026-12-04 追加：Yahoo 两个局限的处理
+
+- **OTC/粉单噪音**：实测 `region=us` + mcap>=1e9 的 250 行样本里 ~40% 是
+  PNK/OQX/OID。现在默认加 `exchange IS-IN [NMS,NGM,NCM,NYQ,ASE,PCX]`（Nasdaq 三层 +
+  NYSE + NYSE American + NYSE Arca），total 从 6521 降到 2648。代价：OTC ADR
+  （如 RHHBY/LVMUY）被排除；需要全池时设 `FINANCE_MCP_SCREENER_INCLUDE_OTC=1`。
+- **限速**：yfinance 走 curl_cffi，不能用 `http.PoliteClient`。provider 内用
+  `threading.Lock + settings.min_host_delay`（默认 0.5s）串行化并间隔 `yf.screen`
+  调用（在工作线程内 sleep，不阻塞事件循环）。未做 TTL 缓存与 429 自动重试：
+  Yahoo 无可靠 Retry-After，立即重试可能加重封禁，先让错误如实上报。
+- 替代源调研结论：FMP screener 付费（Starter $19/月起）；Finviz robots 禁止自定义
+  screener；Nasdaq 筛选接口 undocumented 且无 PE/股息；Tiingo/Polygon/EODHD 免费档
+  不含 screener。Yahoo 仍是唯一免费且字段可用的选择。
