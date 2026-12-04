@@ -64,3 +64,17 @@
 - 替代源调研结论：FMP screener 付费（Starter $19/月起）；Finviz robots 禁止自定义
   screener；Nasdaq 筛选接口 undocumented 且无 PE/股息；Tiingo/Polygon/EODHD 免费档
   不含 screener。Yahoo 仍是唯一免费且字段可用的选择。
+
+## 2026-12-04 追加：tradingview_ta 处置（pin + vendor，L2 排期）
+
+- 现状：PyPI 3.3.0（2022-10-05，未 yanked）；GitHub `AnalyzerREST/python-tradingview-ta`
+  自 **2024-06-13 归档**，main 最后提交 2023-04-29；MIT；无维护中的 fork；未发现针对它的
+  公开 C&D/DMCA（“不存在”未验证）。
+- 合规：直接 POST `scanner.tradingview.com`，与 `tvscreener`（2026-11-30 收到律师函）行为同类；
+  ToS §12(a) 禁止 undocumented endpoints、§12(e) 禁止分发使能软件、§3 仅限 display-only。
+  风险：自用 Medium；**公开 PyPI 再分发 High**；上游撤包 Medium；无人维护 High（已发生）。
+- 处置（用户 2026-12-04 裁决）：`pyproject.toml` 精确 pin `tradingview-ta==3.3.0`；
+  wheel/sdist 落到 `vendor/`（sha256 见 `vendor/README.md`，`tests/test_vendor_artifacts.py` 校验）。
+  **vendor 只保供应、不解决合规**。
+- L2：把 technicals 改为本地 OHLCV 指标引擎、cex 改交易所公共 API、退役
+  `tv_scan`/`tv_analyze`/`egx_market`，之后从公开包移除 `tradingview-ta`。待排期。

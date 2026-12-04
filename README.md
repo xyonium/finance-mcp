@@ -317,7 +317,7 @@ backed by `yfinance` and `tradingview-ta` in-process, which also removes the
 Python ≥3.14 wrapper constraint mcpo hit). `run_screener` uses Yahoo's Equity
 Screener (keyless, US only, ≤250 rows/request) since 2026-12-02, after the
 `tradingview_screener` package was deleted from PyPI; `rsi` is not a Yahoo
-screener field, and `source="fmp"` is a paid legacy path.
+screener field, and `source="fmp"` is a paid legacy path. `tradingview-ta` is pinned to `==3.3.0` and vendored under `vendor/` (see `vendor/README.md`) so a rebuild does not depend on PyPI.
 
 ## Tool quick reference
 
