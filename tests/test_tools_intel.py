@@ -107,3 +107,25 @@ async def test_garbage_symbol_returns_error_dict():
     out = await tool("???bad", kind="short")
     assert isinstance(out, dict) and "error" in out
     assert set(out["source_errors"]) == {"yahoo", "fmp"}
+
+
+async def test_social_routes_to_assetfeed_only(monkeypatch):
+    monkeypatch.setenv("ASSETFEED_API_KEY", "test-key")
+    providers, tool = _tool()
+    payload = {"symbol": "NVDA", "mentions": 3, "source": "assetfeed"}
+    providers["assetfeed"].social = AsyncMock(return_value=payload)
+    assert await tool("NVDA", kind="social") == {"data": payload}
+
+
+async def test_social_without_key_reports_unconfigured(monkeypatch):
+    monkeypatch.delenv("ASSETFEED_API_KEY", raising=False)
+    _, tool = _tool()
+    out = await tool("NVDA", kind="social")
+    assert out["error"] == "no configured source covers market US"
+    assert "assetfeed" in out["hint"]
+
+
+async def test_social_rejects_other_sources():
+    _, tool = _tool()
+    out = await tool("NVDA", kind="social", source="yahoo")
+    assert "error" in out and "assetfeed" in out["hint"]

@@ -31,7 +31,7 @@ model calls one tool, not four.
 
 | Surface | Tools | Notes |
 |---|---|---|
-| Unified domain tools | 14 | Cross-source tools with a `source` parameter — `auto` routes by market coverage, or pin one source explicitly. Per-symbol indicator queries (options / short / analyst / dividends / earnings) share one container: `get_symbol_intel(kind=…)` |
+| Unified domain tools | 14 | Cross-source tools with a `source` parameter — `auto` routes by market coverage, or pin one source explicitly. Per-symbol indicator queries (options / short / analyst / dividends / earnings / social) share one container: `get_symbol_intel(kind=…)` |
 | **TradingView containers** | 3 | `tv_scan`, `tv_analyze`, `egx_market` — scanner/analysis containers selected by `action` (unknown actions return the available list) |
 | **CEX container** | 1 | `cex_market` — crypto-exchange USDT-settled perpetuals on Bitget/Gate/MEXC/OKX/Binance: `quote`/`kline`/`summary`/`funding`/`open_interest`/`exchanges`/`symbols` by `action`. TradingView (screener=`crypto`) for quote/summary, exchange REST for kline/funding/OI |
 | **Futu OpenD mount** | 53 | All `futu-opend-mcp` tools mounted alongside the unified ones when OpenD is configured. `FINANCE_MCP_FUTU_MOUNT_LAYOUT=grouped` folds them into 6 market-analysis containers + 1 on-demand reference container (`action=list/describe/call`), shrinking the surface from 76 to 30 tools |
@@ -42,7 +42,8 @@ model calls one tool, not four.
 Bitget / Gate / MEXC (USDT-settled perpetuals, public REST — OKX/Binance quotes
 via TradingView) · Futu OpenD · SEC EDGAR · US Treasury (par yield curve +
 Fiscal Data) · World Bank / IMF · BLS (monthly backup + `BLS:<seriesId>` detail) · Kimi Datasource (tianyancha CN company data,
-S&P Capital IQ, gildata screener data, and more).
+S&P Capital IQ, gildata screener data, and more) · [AssetFeed](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=finance-mcp)
+(mention counts and sentiment, needs a key).
 
 SEC EDGAR and the Treasury/Fiscal Data endpoints are **keyless**; SEC only
 requires a declared user agent (`SEC_EDGAR_USER_AGENT`).
@@ -186,6 +187,21 @@ exists; base overrides exist for testing/mirroring only.
 | Variable | Purpose | Default |
 |---|---|---|
 | `EASTMONEY_QUOTE_BASE_URL` / `EASTMONEY_HISTORY_BASE_URL` / `EASTMONEY_SEARCH_BASE_URL` | Endpoint overrides | EM public hosts |
+
+### AssetFeed
+
+Adds `get_symbol_intel(kind="social")`: how many posts mentioned a stock, ETF
+or coin on the latest day that has arrived, the usual level over the last
+7 days (or `ASSETFEED_DAYS`) and a sentiment index from 0 (very bearish) to 100 (very bullish).
+Coins are written `BTC-USD`. Depending on the key the newest day can be two
+days old. Stocks and ETFs are compared weekdays with weekdays, with no
+comparison on weekends. One query makes two requests (three for an ETF).
+[API reference](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=finance-mcp)
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `ASSETFEED_API_KEY` | AssetFeed API key; without it `kind=social` reports that no source is configured | — |
+| `ASSETFEED_DAYS` | Days of history to compare against: 3, 7, 14, 30, 90, 180 or 365 (other values are rounded up). On the free AssetFeed plan, history covers 7 days. | `7` |
 
 ### Kimi Datasource
 
@@ -336,7 +352,7 @@ screener field, and `source="fmp"` is a paid legacy path. `tradingview-ta` is pi
 | `get_fred_series` / `search_fred_series` | Any FRED series by raw series_id + series search (needs `FRED_API_KEY`) |
 | `get_sec_filing` | SEC EDGAR by ticker or CIK: `kind=filings` (forms, dates, accession numbers, primary document) or `kind=facts` (as-reported XBRL concepts for a tag whitelist, each row carrying form/filed/accn). Keyless; set `SEC_EDGAR_USER_AGENT` |
 | `search_symbols` | Search symbols by company name or ticker |
-| `get_symbol_intel` | Per-symbol indicator queries by `kind`: `options` (chain at one `expiration`, calls/puts IV/OI) · `short` (shares short, days-to-cover, % of float) · `analyst` (estimates, price targets, recommendations) · `dividends` (history + next dates) · `earnings` (EPS est. vs reported + surprise %, `limit` rows) |
+| `get_symbol_intel` | Per-symbol indicator queries by `kind`: `options` (chain at one `expiration`, calls/puts IV/OI) · `short` (shares short, days-to-cover, % of float) · `analyst` (estimates, price targets, recommendations) · `dividends` (history + next dates) · `earnings` (EPS est. vs reported + surprise %, `limit` rows) · `social` (mention counts vs usual + sentiment index; needs `ASSETFEED_API_KEY`) |
 | `get_company_risk_cn` | CN company risk profile from tianyancha (via kimi) |
 | `quant_backtest` | Strategy backtest container: `run` / `compare` / `walk_forward`; `action='help'` for the full parameter guide |
 | `kimi_datasource` | Self-describing datasource access: `action='list'` / `'describe'` / `'call'` |

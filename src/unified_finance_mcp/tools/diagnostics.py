@@ -71,7 +71,8 @@ _KEY_BASES = {
 _SCOUTED_MARKETS = ("US", "HK", "CN", "EG", "JP", "UK", "CA", "AU", "DE", "FR",
                     "SG", "MY", "GLOBAL", "FX", "CRYPTO")
 _SECRET_ATTRS = ("fmp_api_key", "alphavantage_api_key",
-                 "marketaux_api_token", "kimi_access_token")
+                 "marketaux_api_token", "kimi_access_token",
+                 "assetfeed_api_key")
 
 _FMP_CACHE_TTL = 24 * 3600.0
 

@@ -1,14 +1,16 @@
 """get_symbol_intel: per-symbol single-indicator queries behind one container.
 
-Folds the five one-symbol/one-metric tools into a `kind`-routed container:
+Folds the one-symbol/one-metric tools into a `kind`-routed container:
 
   kind=options    option chain at one expiration (+ `expiration` param)
   kind=short      short-interest snapshot
   kind=analyst    analyst estimates, price targets, recommendations
   kind=dividends  dividend/split history + next scheduled dates
   kind=earnings   historical earnings dates: EPS est. vs reported, surprise %
+  kind=social     daily mention counts vs the usual level + sentiment index
 
-Chains are ["yahoo", "fmp"] for every kind: yahoo is free/global (yfinance);
+kind=social is served by assetfeed only (needs ASSETFEED_API_KEY). The chain is
+["yahoo", "fmp"] for every other kind: yahoo is free/global (yfinance);
 fmp is US-only and these endpoints are NOT yet in the verified free-tier
 matrix, so a 402 there folds into RateLimited without breaking routing.
 futu's same-name data lives on the mounted/grouped futu tools (different
@@ -30,6 +32,7 @@ _KINDS: dict[str, tuple[str, bool]] = {
     "analyst": ("analyst_estimates", False),
     "dividends": ("dividend_split_history", False),
     "earnings": ("earnings_history", True),
+    "social": ("social", False),
 }
 
 _CHAIN = ["yahoo", "fmp"]
@@ -52,6 +55,14 @@ def register(mcp, providers, settings) -> None:
                          dividend/earnings dates.
         kind=earnings  — historical earnings dates: EPS estimate vs reported
                          and surprise %, up to `limit` rows (default 12).
+        kind=social    — is this stock, ETF or coin being mentioned more than
+                         usual: posts mentioning it on the latest day that has
+                         arrived (see `date`; not necessarily yesterday), the
+                         usual level over the last 7 days (ASSETFEED_DAYS asks
+                         for more) and a 0-100 sentiment index. Stocks are compared weekdays with weekdays,
+                         with no comparison on weekends. A null is unknown, not
+                         zero. Coins: BTC-USD. Source: assetfeed only (needs
+                         ASSETFEED_API_KEY).
 
         `source` may be auto | yahoo | fmp (fmp is US-only; its endpoints for
         these kinds are NOT in the verified free-tier matrix, so a 402 there
@@ -72,6 +83,11 @@ def register(mcp, providers, settings) -> None:
             return tool_error(str(e), hint="symbol 写法: HK.00700 / 0700.HK / "
                                            "COMI.CA / EGX:COMI / AAPL")
 
+        social = kind == "social"
+        if social and source not in ("auto", "assetfeed"):
+            return tool_error(f"kind=social is not served by {source!r}",
+                              hint="source: auto | assetfeed")
+
         async def call(p):
             fn = getattr(p, method)
             if method == "option_chain":
@@ -80,7 +96,7 @@ def register(mcp, providers, settings) -> None:
                 return await fn(parsed, limit)
             return await fn(parsed)
 
-        out = await route_and_call(market=parsed.market, chain=_CHAIN,
+        out = await route_and_call(market=parsed.market, chain=["assetfeed"] if social else _CHAIN,
                                    providers=providers, call=call,
                                    explicit_source=source)
         return out if "error" in out else {"data": out}

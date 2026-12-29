@@ -6,7 +6,7 @@ def test_registry_keys():
     ps = build_providers(get_settings())
     assert set(ps) == {"yahoo", "tradingview", "fmp", "alphavantage", "marketaux",
                        "futu", "eastmoney", "kimi", "macro", "cex", "fred",
-                       "edgar", "treasury"}
+                       "edgar", "treasury", "assetfeed"}
 
 
 def test_cex_absent_when_disabled(monkeypatch):
