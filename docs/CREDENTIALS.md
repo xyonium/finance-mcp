@@ -61,8 +61,9 @@ ToS：this product uses the FRED® API but is not endorsed or certified by the F
 | `ALPHAVANTAGE_API_KEY` | <https://www.alphavantage.co/support/#api-key> | 日配额约 **25 次**：自动化测试一律 mock，live 每次会话最多 1-2 次 |
 | `FMP_API_KEY` | <https://site.financialmodelingprep.com/register> | 免费档 news 类端点整类 402（订阅锁），见 `memory/fmp-free-tier-endpoints.md` |
 | `MARKETAUX_API_TOKEN` | <https://www.marketaux.com/register> | 免费档有每日条数上限；`get_news` 第三顺位 |
+| `ASSETFEED_API_KEY` | <https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=finance-mcp> | `get_symbol_intel(kind="social")` 专用；每次查询 2 个请求（ETF 3 个），最新数据可能滞后两天；默认取 7 天，可用 `ASSETFEED_DAYS` 调大 |
 
-三家都支持 `*_BASE_URL` 指向自己的 key 轮替器（例如 `http://api-key-rotator:8788/fmp`），此时**不要**再设 key。
+FMP / Alpha Vantage / marketaux 三家都支持 `*_BASE_URL` 指向自己的 key 轮替器（例如 `http://api-key-rotator:8788/fmp`），此时**不要**再设 key。
 
 ---
 

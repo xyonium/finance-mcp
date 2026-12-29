@@ -8,6 +8,7 @@ from .base import Provider
 def build_providers(settings: Settings) -> dict[str, Provider]:
     from . import (
         alphavantage,
+        assetfeed,
         cex,
         eastmoney,
         edgar,
@@ -35,6 +36,7 @@ def build_providers(settings: Settings) -> dict[str, Provider]:
         fred.FredProvider(settings),
         edgar.EdgarProvider(settings),
         treasury.TreasuryProvider(settings),
+        assetfeed.AssetFeedProvider(settings),
     ]
     if settings.cex_enabled:
         instances.append(cex.CexProvider(settings))

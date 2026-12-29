@@ -108,7 +108,8 @@ async def test_all_providers_reported(monkeypatch):
     out = await _register()()
     assert set(out["providers"]) == {"yahoo", "tradingview", "fmp", "alphavantage",
                                      "marketaux", "futu", "eastmoney", "kimi",
-                                     "macro", "cex", "fred", "edgar", "treasury"}
+                                     "macro", "cex", "fred", "edgar", "treasury",
+                                     "assetfeed"}
 
 
 async def test_cex_provider_reported(monkeypatch):

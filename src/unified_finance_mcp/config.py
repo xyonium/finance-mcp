@@ -33,6 +33,7 @@ def _env_bool(name: str, default: bool) -> bool:
 DEFAULT_FMP_BASE_URL = "https://financialmodelingprep.com"
 DEFAULT_AV_BASE_URL = "https://www.alphavantage.co"
 DEFAULT_MARKETAUX_BASE_URL = "https://api.marketaux.com"
+DEFAULT_ASSETFEED_BASE_URL = "https://api.assetfeed.com/api/v2"
 DEFAULT_KIMI_BASE_URL = "https://api.kimi.com/coding/v1/tools"
 # Eastmoney is keyless: one base per face because EM serves them off three
 # different public hosts (realtime / kline history / symbol suggest).
@@ -92,6 +93,8 @@ class Settings:
     alphavantage_base_url: str = field(default_factory=lambda: _env("ALPHAVANTAGE_BASE_URL", DEFAULT_AV_BASE_URL))
     marketaux_api_token: str = field(default_factory=lambda: _env("MARKETAUX_API_TOKEN"))
     marketaux_base_url: str = field(default_factory=lambda: _env("MARKETAUX_BASE_URL", DEFAULT_MARKETAUX_BASE_URL))
+    assetfeed_api_key: str = field(default_factory=lambda: _env("ASSETFEED_API_KEY"))
+    assetfeed_days: int = field(default_factory=lambda: _env_int("ASSETFEED_DAYS", 7))
     kimi_proxy_url: str = field(default_factory=lambda: _env("KIMI_PROXY_URL"))
     kimi_access_token: str = field(default_factory=lambda: _env("KIMI_ACCESS_TOKEN"))
     kimi_auth_file: str = field(default_factory=lambda: _env("KIMI_AUTH_FILE"))
